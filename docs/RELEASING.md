@@ -20,6 +20,11 @@ How a new release happens, end-to-end. It's fully automated: bump the version st
 #    becomes the new minor version, the old current line becomes
 #    critical-only-for-90-days, and the old critical-only line drops off
 #    to unsupported.
+#    And give the version its own section in CHANGELOG.md: rename
+#    `## [Unreleased]` to `## [0.5.0-beta] — <date>` and add a fresh empty
+#    `## [Unreleased]` above it. That section IS the release notes, and the
+#    release run fails without it. Preview what will be published:
+#      python scripts/release_notes.py v0.5.0-beta
 git add -A && git commit -m "chore: bump to v0.5.0-beta"
 
 # 2. Tag and push (the CI workflow keys on `v*` tag pushes):
@@ -31,10 +36,11 @@ git push origin v0.5.0-beta
 #    - Builds the PyInstaller CLI on Win/Mac/Linux
 #    - Builds the Tauri desktop bundle on Win/Mac/Linux
 #    - PUBLISHES a release for the tag with all artifacts attached
-#      (marked "pre-release" for -beta/-rc tags; auto-generated notes)
+#      (marked "pre-release" for -beta/-rc tags). The notes are the install
+#      instructions plus the tag's section of CHANGELOG.md.
 #
 # 4. The release appears at https://github.com/captinjack99/Vibechek/releases.
-#    Optionally edit the auto-generated notes. Nothing else to click.
+#    Nothing else to click.
 ```
 
 That's the whole process. The rest of this doc is detail you only need when something goes wrong.
@@ -102,7 +108,11 @@ The git tag itself is `v0.5.0-beta`. Keep these in sync — `vibechek --version`
 
 ## What the CI release workflow builds
 
-`.github/workflows/release.yml` runs on every `v*` tag push (or manual dispatch). It has three jobs:
+`.github/workflows/release.yml` runs on every `v*` tag push (or manual dispatch). It has four jobs:
+
+### 0. `release-notes` (ubuntu)
+
+Builds the release body with `scripts/release_notes.py`: the install instructions in `.github/release-body.md`, then the tag's own `## [X.Y.Z]` section of `CHANGELOG.md` under "What's new". It finishes in seconds and fails when the changelog has no section for the tag, so a missing entry stops the run before the long builds matter. On a manual dispatch it builds the newest changelog section instead and prints it in the run summary, which is the way to preview the notes without tagging.
 
 ### 1. `build-cli` (matrix: ubuntu / macos / windows)
 
@@ -123,7 +133,7 @@ Downloads the sidecar binary from job 1, stages it at `ui/src-tauri/binaries/`, 
 
 ### 3. `release` (ubuntu, runs after both)
 
-Collects all artifacts and **publishes** a release for the tag with them attached (pre-release for `-beta`/`-rc` tags). No manual publish step.
+Collects all artifacts and **publishes** a release for the tag with them attached (pre-release for `-beta`/`-rc` tags). No manual publish step. The body is rebuilt here from `CHANGELOG.md`; GitHub's generated list of merged pull requests is appended after it.
 
 ---
 
@@ -310,7 +320,7 @@ After the next release, `.exe` and `.msi` installers will be Authenticode-signed
 
 ### If you don't have certs yet
 
-CI builds **unsigned** — and the `Configure code signing (opt-in)` step makes that work cleanly: with no secrets set it logs `macOS build will be UNSIGNED` and never attempts a `security import`, so the `.dmg` / `.app` / `.exe` build to completion. Users will see Gatekeeper / SmartScreen warnings on first launch and have to right-click → Open (macOS) or click "More info" → "Run anyway" (Windows). The release notes (generated from the `body:` in `release.yml`) already include the macOS `xattr -dr com.apple.quarantine` workaround.
+CI builds **unsigned** — and the `Configure code signing (opt-in)` step makes that work cleanly: with no secrets set it logs `macOS build will be UNSIGNED` and never attempts a `security import`, so the `.dmg` / `.app` / `.exe` build to completion. Users will see Gatekeeper / SmartScreen warnings on first launch and have to right-click → Open (macOS) or click "More info" → "Run anyway" (Windows). The release notes (their install section lives in `.github/release-body.md`) already include the macOS `xattr -dr com.apple.quarantine` workaround.
 
 > **Heads-up — a malformed cert secret will still fail the build.** The opt-in guard only protects the *empty/unset* case. If `APPLE_CERTIFICATE` is set to a **non-empty but invalid** value (base64 of a `.cer`/`.pem` instead of a `.p12`, line-wrapped base64, wrong `.p12` password, or a stray `data:` prefix), the bundler will try to import it and fail with the same `SecKeychainItemImport ... not valid`. To ship unsigned, **delete the secret entirely** (Settings → Secrets and variables → Actions) rather than blanking it. To ship signed, re-export a valid Developer ID Application `.p12` per the macOS steps above.
 

@@ -23,6 +23,27 @@ permissions:
 
 jobs:
   # ---------------------------------------------------------------------------
+  # 0) Release notes: check them before the long builds start
+  # ---------------------------------------------------------------------------
+  # On a tag push this fails within seconds when CHANGELOG.md has no section for
+  # the tag, instead of after forty minutes of builds. On a manual run it shows
+  # what the newest changelog section would publish, in the run summary.
+  release-notes:
+    name: Release notes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build the release body
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            python3 scripts/release_notes.py "${GITHUB_REF_NAME}" -o release-body.md
+          else
+            python3 scripts/release_notes.py --latest -o release-body.md
+          fi
+          cat release-body.md >> "$GITHUB_STEP_SUMMARY"
+
+  # ---------------------------------------------------------------------------
   # 1) Build the Python CLI bundle on each OS (this is also the sidecar binary)
   # ---------------------------------------------------------------------------
   build-cli:
@@ -360,7 +381,7 @@ jobs:
   # ---------------------------------------------------------------------------
   release:
     name: Publish GitHub Release
-    needs: [build-cli, build-tauri]
+    needs: [release-notes, build-cli, build-tauri]
     runs-on: ubuntu-latest
     # The only job that needs a write-capable token (workflow default is read).
     permissions:
@@ -491,6 +512,11 @@ jobs:
             gh api -X DELETE "repos/${{ github.repository }}/releases/$id"
           done
 
+      # Fails the job when CHANGELOG.md has no section for this tag, so a
+      # release is never published with an empty "What's new".
+      - name: Build release notes from CHANGELOG.md
+        run: python3 scripts/release_notes.py "${GITHUB_REF_NAME}" -o release-body.md
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
@@ -505,52 +531,10 @@ jobs:
           # Pre-release suffix (-beta.N / -rc.N) → mark as pre-release so a
           # future clean vX.Y.Z stays the "Latest" release.
           prerelease: ${{ contains(github.ref_name, '-') }}
+          # The body is the install instructions plus this tag's own section of
+          # CHANGELOG.md (built by the step above). GitHub's generated notes are
+          # appended after it: they list merged pull requests and new
+          # contributors, which the changelog does not.
           generate_release_notes: true
           files: release/*
-          body: |
-            ## Vibechek ${{ github.ref_name }}
-
-            ML-powered DJ library organizer. Two flavors:
-
-            ### Desktop app (recommended for most users)
-
-            Download the installer for your platform:
-            - **Windows**: `.exe` (NSIS installer)
-            - **macOS**: `.dmg` (Apple Silicon)
-            - **Linux**: `.AppImage` or `.deb`
-
-            Includes the CLI as a bundled sidecar — nothing else to install.
-
-            > **macOS first launch (unsigned beta build):** these beta `.dmg`s are
-            > not yet notarized by Apple, so Gatekeeper will refuse the first open
-            > with a "Vibechek is damaged / can't be verified" message. To run it:
-            > right-click **Vibechek.app → Open → Open**, or clear the quarantine
-            > flag in Terminal:
-            > ```
-            > xattr -dr com.apple.quarantine /Applications/Vibechek.app
-            > ```
-            > You only need to do this once. Signed + notarized builds are planned
-            > for the stable release.
-
-            ### CLI only
-
-            For headless / scripting use, grab the `vibechek-*-x64.{zip,tar.gz}`
-            archive, extract, and put the `vibechek` binary on your `PATH`.
-
-            ### ML analysis (`vibechek analyze`)
-
-            **Windows desktop installer: nothing to set up.** The native
-            analysis engine is bundled and is the default — a fresh install
-            analyzes fully in-process (no WSL, no separate Python). WSL remains
-            available as a fallback for the `essentia_tf`/`onnx` engines — see
-            [docs/INSTALL.md](https://github.com/captinjack99/Vibechek/blob/main/docs/INSTALL.md).
-
-            Linux/macOS (and the Windows CLI zip): install Essentia separately:
-
-            ```
-            pip install essentia-tensorflow
-            vibechek download-models
-            ```
-
-            ### What's new
-            <!-- generate_release_notes fills this in from commits since last tag -->
+          body_path: release-body.md

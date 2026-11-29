@@ -226,7 +226,7 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for the full breakdown, plus features com
 ## Stats
 
 <!-- STATS_LINE_START -->
-**1705 Python tests** · **52 JSON-RPC methods** · **38 Python modules** · auto-updated by `scripts/update_readme_stats.py`
+**1716 Python tests** · **52 JSON-RPC methods** · **38 Python modules** · auto-updated by `scripts/update_readme_stats.py`
 <!-- STATS_LINE_END -->
 
 - 357 frontend tests across 29 files (App, rpc, AnalysisProgress, ConfirmModal, DuplicatesView, ErrorToast, GlobalAudioPlayer, LibraryBrowser, LibraryFilters, MemoryRefusalActions, OnnxSetupDialog, OperationsHistory, OrganizeView, PreflightDialog, Settings, SettingsSystem, Sidebar, TagsView, TrackDetails, useApplyTags, useConfigPersistence, useSidecar, genreGate, keeperRules, review, collectionGlobs, library + notification + operation stores)

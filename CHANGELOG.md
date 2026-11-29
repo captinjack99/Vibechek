@@ -10,6 +10,12 @@ Pre-release tags use the form `vMAJOR.MINOR.PATCH-beta` (git tag) which maps to 
 
 ## [Unreleased]
 
+### Changed
+- **Release pages now say what changed.** The "What's new" part of each release
+  page used to be empty unless it was filled in by hand. It is now taken from
+  that version's section of this changelog when the release is built, and a
+  release cannot be published for a version that has no section here.
+
 ## [0.9.2-beta] — 2026-09-09
 
 ### Fixed
