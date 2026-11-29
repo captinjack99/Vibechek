@@ -121,6 +121,11 @@ def main(argv: list[str] | None = None) -> int:
                     help="Write the body here instead of stdout.")
     args = ap.parse_args(argv)
 
+    tag = args.tag or ""
+    if not tag and not args.latest:
+        ap.error("give a tag, or --latest")
+        return 2
+
     try:
         changelog = args.changelog.read_text(encoding="utf-8")
         template = args.template.read_text(encoding="utf-8")
@@ -129,10 +134,6 @@ def main(argv: list[str] | None = None) -> int:
             if not versions:
                 raise ReleaseNotesError("CHANGELOG.md has no released sections.")
             tag = f"v{versions[0]}"
-        elif args.tag:
-            tag = args.tag
-        else:
-            ap.error("give a tag, or --latest")
         body = build_body(tag, changelog, template)
     except (ReleaseNotesError, OSError) as e:
         print(f"release notes: {e}", file=sys.stderr)

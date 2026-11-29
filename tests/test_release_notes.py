@@ -105,6 +105,7 @@ def test_cli_exits_nonzero_without_a_section(tmp_path):
 
 def test_every_git_tag_has_notes_in_the_real_changelog():
     """A tag without a changelog section would fail its own release run."""
+    tags: list[str] = []
     try:
         tags = subprocess.run(
             ["git", "tag", "--list", "v*"], cwd=REPO_ROOT, capture_output=True,
