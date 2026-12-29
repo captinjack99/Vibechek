@@ -105,9 +105,9 @@ _ONNX_SUBDIR = "onnx"
 def stage_bundled_onnx_heads(model_dir: Path, on_progress=None) -> dict:
     """Copy the bundled converted heads into ``<model_dir>/onnx`` for offline use.
 
-    Self-healing: creates the subdir, removes any leftover ``.partial`` files
-    from an interrupted download, and replaces stale/wrong head files with the
-    bundled (hash-pinned) ones. The EffNet backbone is NOT bundled — it is
+    Self-healing: creates the subdir, replaces stale/wrong head files with the
+    bundled (hash-pinned) ones, and removes what an interrupted download of one
+    of them left behind. The EffNet backbone is NOT bundled — it is
     fetched separately from essentia. Returns ``{"staged": [...], "source":
     str|None}`` (source is None when no bundle is present, e.g. a lean dev run).
 
@@ -157,6 +157,8 @@ def stage_bundled_onnx_heads(model_dir: Path, on_progress=None) -> dict:
 #   essentia's internal patching) → backbone → per-patch embeddings → mean.
 PATCH_FRAMES = 128  # frames per patch (the backbone's fixed time dimension)
 PATCH_HOP = 64  # frame stride between patches (tighter than 128; both pass)
+# Patches per call. 32 needs about 470 MB on the processor and is as fast as 64.
+_BATCH_PATCHES = 32
 MEL_FRAME_SIZE = 512
 MEL_HOP_SIZE = 256
 
@@ -312,10 +314,30 @@ class _OnnxEffnet:
 
     def __call__(self, audio: np.ndarray) -> np.ndarray:
         mel = self._melspec(audio)  # [N, 96]
-        patches = _make_patches(mel)  # [k, 128, 96]
-        activations, embeddings = self._sess.run(None, {self._input_name: patches})
+        activations, embeddings = self._run(_make_patches(mel))  # [k, 128, 96]
         self.last_genre_activations = activations  # [k, 400]
         return embeddings  # [k, 1280]
+
+    def _run(self, patches: np.ndarray) -> list[np.ndarray]:
+        """Run the network over a track, `_BATCH_PATCHES` at a time.
+
+        The whole track in one call took memory in proportion to its length:
+        over 1 GB for five minutes, and more than most computers have for a
+        recorded set. The last batch is filled up with silence, so the network
+        always sees one shape, which the graphics card handles much faster.
+        """
+        import numpy as np  # noqa: PLC0415
+
+        parts: list[list[np.ndarray]] = []
+        for start in range(0, len(patches), _BATCH_PATCHES):
+            batch = patches[start:start + _BATCH_PATCHES]
+            count = len(batch)
+            if count < _BATCH_PATCHES:
+                fill = np.zeros((_BATCH_PATCHES - count, *batch.shape[1:]), dtype=batch.dtype)
+                batch = np.concatenate([batch, fill])
+            out = self._sess.run(None, {self._input_name: batch})
+            parts.append([np.asarray(o)[:count] for o in out[:2]])
+        return [np.concatenate(outputs) for outputs in zip(*parts, strict=True)]
 
 
 class _OnnxBackboneGenre:

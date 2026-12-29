@@ -3157,6 +3157,9 @@ def _silence_native_logs() -> None:
     os.environ.setdefault("CUDNN_LOGLEVEL_DBG", "0")
     # CUDA driver runtime: suppress non-fatal log messages.
     os.environ.setdefault("CUDA_MODULE_LOADING", "LAZY")
+    # One math thread, before numpy loads here. The workers inherit it. The note in
+    # `vibechek.analyzer` says why.
+    os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 
 
 def _cleanup_stale_tempfiles() -> None:
@@ -3188,9 +3191,8 @@ def _request_stream():
     """The app's requests, on a handle nothing else in this process uses.
 
     Whatever looks at standard input waits for the read this loop is always
-    blocked in. On Windows that is numpy while it loads, which held up the first
-    review decision or Rekordbox import, and every analysis worker as it starts,
-    which left an analysis without a single finished track.
+    blocked in. On Windows that is every analysis worker as it starts, which left
+    an analysis without a single finished track.
     """
     try:
         return open(private_stdin(), encoding="utf-8", errors="replace")

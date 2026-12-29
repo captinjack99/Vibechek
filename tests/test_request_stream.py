@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import textwrap
+import threading
 from pathlib import Path
 
 import pytest
@@ -45,12 +46,16 @@ def _run(tmp_path: Path, stream: str, wait: int) -> list[str]:
         stdin=subprocess.PIPE, stdout=subprocess.PIPE,
         env={**os.environ, "PYTHONPATH": root},
     )
+    # Ends the reads below if the engine never answers.
+    limit = threading.Timer(120, engine.kill)
+    limit.start()
     try:
         first = engine.stdout.readline().strip()
         engine.stdin.write("ping\n")
         engine.stdin.flush()
         return [first, engine.stdout.readline().strip()]
     finally:
+        limit.cancel()
         engine.kill()
         engine.communicate()
 
@@ -62,6 +67,20 @@ def test_a_worker_starts_while_the_engine_waits_for_a_request(tmp_path: Path) ->
 
 @pytest.mark.skipif(sys.platform != "win32", reason="only Windows holds the pipe")
 def test_a_worker_does_not_start_behind_plain_standard_input(tmp_path: Path) -> None:
-    """Why the engine moves its input away. If this ever passes on every Windows
-    in use, the move is no longer needed."""
+    """Why the engine moves its input away. Once a worker does start here, on every
+    Windows in use, the move is no longer needed and this test can go with it."""
     assert _run(tmp_path, "sys.stdin", 8)[0] == "stuck"
+
+
+def test_numpy_loads_with_one_math_thread():
+    """Its math library reserves memory for every thread, in every worker."""
+    code = (
+        "import os, sys, vibechek.analyzer\n"
+        "print(os.environ['OPENBLAS_NUM_THREADS'], 'numpy' in sys.modules)"
+    )
+    env = {k: v for k, v in os.environ.items() if k != "OPENBLAS_NUM_THREADS"}
+    env["PYTHONPATH"] = str(Path(__file__).resolve().parent.parent)
+    out = subprocess.run(
+        [sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=60
+    )
+    assert out.stdout.split() == ["1", "False"], out.stderr

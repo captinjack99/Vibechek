@@ -20,13 +20,14 @@ Pre-release tags use the form `vMAJOR.MINOR.PATCH-beta` (git tag) which maps to 
 - **Analysis in the Windows app could run without finishing a single track.** On the
   native engine, which is what a new install uses, the analysis workers got stuck as
   they started. Five minutes later the app gave up and blamed a lack of memory.
-- Analysis on the native and ONNX engines could leave tracks without a genre, energy, or
-  mood, and call the audio damaged. Every worker rewrote the same model files while the
-  others were reading them.
+- **Analysis ran out of memory on computers with little to spare.** Tracks came back
+  without a genre, energy, or mood, or were called damaged. A worker took over 3 GB on
+  the native engine where the app counted on 0.8. It now takes about 0.8.
+- **Analysis workers leave the model files alone.** Each one used to rewrite them as it
+  started, while others could be reading them.
 - **No black window next to the app on Windows.** The analysis engine opened one every
   time the app started. Closing it closed the engine too, and the app then said that
   the analysis service had stopped unexpectedly.
-
 
 ## [0.9.2-beta] — 2026-09-09
 

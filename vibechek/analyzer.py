@@ -107,6 +107,10 @@ log = logging.getLogger(__name__)
 # Quiet TensorFlow when essentia eventually imports it
 os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
 
+# numpy's math library reserves memory for every processor core as it loads. That
+# was half of what a worker took on Windows, and the analysis is no faster for it.
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+
 # Mood model class-index lookup: which output index represents the positive
 # (named) class. Determined by Essentia model documentation.
 _MOOD_INDEX = {"aggressive": 0, "happy": 0, "relaxed": 1, "sad": 1}
