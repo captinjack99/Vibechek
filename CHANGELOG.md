@@ -16,6 +16,18 @@ Pre-release tags use the form `vMAJOR.MINOR.PATCH-beta` (git tag) which maps to 
   that version's section of this changelog when the release is built, and a
   release cannot be published for a version that has no section here.
 
+### Fixed
+- **Analysis in the Windows app could run without finishing a single track.** On the
+  native engine, which is what a new install uses, the analysis workers got stuck as
+  they started. Five minutes later the app gave up and blamed a lack of memory.
+- Analysis on the native and ONNX engines could leave tracks without a genre, energy, or
+  mood, and call the audio damaged. Every worker rewrote the same model files while the
+  others were reading them.
+- **No black window next to the app on Windows.** The analysis engine opened one every
+  time the app started. Closing it closed the engine too, and the app then said that
+  the analysis service had stopped unexpectedly.
+
+
 ## [0.9.2-beta] — 2026-09-09
 
 ### Fixed

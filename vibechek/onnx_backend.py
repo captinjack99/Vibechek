@@ -47,6 +47,7 @@ has neither installed.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 from pathlib import Path
@@ -105,22 +106,21 @@ def stage_bundled_onnx_heads(model_dir: Path, on_progress=None) -> dict:
     """Copy the bundled converted heads into ``<model_dir>/onnx`` for offline use.
 
     Self-healing: creates the subdir, removes any leftover ``.partial`` files
-    from an interrupted download, and overwrites stale/wrong head files with the
+    from an interrupted download, and replaces stale/wrong head files with the
     bundled (hash-pinned) ones. The EffNet backbone is NOT bundled — it is
     fetched separately from essentia. Returns ``{"staged": [...], "source":
     str|None}`` (source is None when no bundle is present, e.g. a lean dev run).
+
+    Several workers can call this at the same moment, so a file that is already
+    right is left alone, and a new one appears in one step. Rewriting them in
+    place let one worker read a file that another had half written.
     """
+    import filecmp  # noqa: PLC0415
+    import os  # noqa: PLC0415
     import shutil  # noqa: PLC0415
 
     onnx_dir = Path(model_dir) / _ONNX_SUBDIR
     onnx_dir.mkdir(parents=True, exist_ok=True)
-    # Clean interrupted-download leftovers so a retry starts clean.
-    for stale in onnx_dir.glob("*.partial"):
-        try:
-            stale.unlink()
-        except OSError:
-            pass
-
     src = bundled_onnx_assets_dir()
     if src is None:
         log.warning("No bundled ONNX heads found to stage (lean build?).")
@@ -129,7 +129,21 @@ def stage_bundled_onnx_heads(model_dir: Path, on_progress=None) -> dict:
     files = sorted([*src.glob("*.onnx"), *src.glob("*.json")])
     staged: list[str] = []
     for i, f in enumerate(files):
-        shutil.copy2(f, onnx_dir / f.name)
+        dest = onnx_dir / f.name
+        # An interrupted download of this file has nothing left to finish.
+        with contextlib.suppress(OSError):
+            (onnx_dir / f"{f.name}.partial").unlink()
+        try:
+            same = filecmp.cmp(f, dest, shallow=False)
+        except OSError:
+            same = False  # missing, or not readable
+        if not same:
+            fresh = onnx_dir / f"{f.name}.{os.getpid()}.new"
+            try:
+                shutil.copy2(f, fresh)
+                os.replace(fresh, dest)
+            finally:
+                fresh.unlink(missing_ok=True)
         staged.append(f.name)
         if on_progress:
             on_progress(i + 1, len(files), f"Staging {f.name}")

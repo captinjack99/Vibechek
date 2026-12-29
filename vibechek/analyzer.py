@@ -2382,6 +2382,11 @@ def analyze_directory(
                                 f"(loading models, may take 10-30 s)...")
             report_progress(on_progress, 0, total,
                             f"Spawning {workers} workers (loading models)...")
+            # Repair the model files here, once. Every worker checks them again as it
+            # loads, and with nothing left to repair they only read.
+            if (config.inference_engine in ("native", "onnx")
+                    and os.environ.get("VIBECHEK_FAKE_ANALYZE") != "1"):
+                download_models(config.models_dir, engine=config.inference_engine)
             spawn_ctx = multiprocessing.get_context("spawn")
             # maxtasksperchild=200: every 200 tracks the worker recycles, freeing
             # any TF memory leaks that essentia / TF native code might accumulate.

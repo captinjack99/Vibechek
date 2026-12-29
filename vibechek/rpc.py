@@ -47,6 +47,7 @@ from vibechek.config import (
     engine_venv_subdir,
 )
 from vibechek.errors import UserFacingError
+from vibechek.utils import private_stdin
 
 log = logging.getLogger(__name__)
 
@@ -3183,6 +3184,21 @@ def _cleanup_stale_tempfiles() -> None:
         log.debug("Tempfile sweep failed (non-fatal): %s", e)
 
 
+def _request_stream():
+    """The app's requests, on a handle nothing else in this process uses.
+
+    Whatever looks at standard input waits for the read this loop is always
+    blocked in. On Windows that is numpy while it loads, which held up the first
+    review decision or Rekordbox import, and every analysis worker as it starts,
+    which left an analysis without a single finished track.
+    """
+    try:
+        return open(private_stdin(), encoding="utf-8", errors="replace")
+    except OSError as e:
+        log.warning("Reading requests from the shared standard input: %s", e)
+        return sys.stdin
+
+
 def serve(stdin=None, stdout=None) -> None:
     """Read JSON-RPC requests from stdin and write responses to stdout.
 
@@ -3211,7 +3227,7 @@ def serve(stdin=None, stdout=None) -> None:
     # force-killed mid-WSL-install, these accumulate forever.
     _cleanup_stale_tempfiles()
 
-    stdin = stdin or sys.stdin
+    stdin = stdin or _request_stream()
     out_stream = stdout or sys.stdout
 
     # Force UTF-8 on the JSON-RPC channel — do NOT rely on PYTHONUTF8 reaching us.

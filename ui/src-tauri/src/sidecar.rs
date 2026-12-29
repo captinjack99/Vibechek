@@ -27,6 +27,10 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{ChildStdin, Command};
 use tokio::sync::{oneshot, Mutex};
 
+/// Windows process flag: run a console program without a window.
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
 // Per-method RPC timeouts. A single one-hour ceiling for every
 // method is wrong in both directions: too long for a hung `system_info`
 // (the GUI sits at a spinner for an hour) and too short for analyzing a
@@ -394,7 +398,13 @@ pub fn spawn(app: AppHandle) -> Result<SidecarHandle> {
 }
 
 async fn spawn_in_runtime(binary: String, app: AppHandle) -> Result<SidecarHandle> {
-    let mut child = Command::new(&binary)
+    let mut command = Command::new(&binary);
+    // The engine is a console program. Without this Windows opens a black window
+    // for it next to the app, and closing that window ends the engine. What the
+    // engine starts in turn shares the hidden console.
+    #[cfg(windows)]
+    command.creation_flags(CREATE_NO_WINDOW);
+    let mut child = command
         .arg("rpc")
         // Force UTF-8 mode in the sidecar Python. Without this,
         // pathlib.Path on Windows uses the legacy code page (cp1252) for

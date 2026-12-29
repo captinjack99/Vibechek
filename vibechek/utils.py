@@ -3,13 +3,37 @@
 from __future__ import annotations
 
 import logging
+import os
 import shutil
 import subprocess
+import sys
 import unicodedata
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
 log = logging.getLogger(__name__)
+
+
+def private_stdin() -> int:
+    """Move standard input to a file descriptor of its own, and return that.
+
+    What is left as standard input is empty. Nothing loaded or started later
+    can then read from the pipe, or wait behind a thread that is reading it:
+    Windows holds a pipe for as long as one read on it is waiting.
+    """
+    link = os.dup(0)
+    nothing = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(nothing, 0)
+    os.close(nothing)
+    if sys.platform == "win32":
+        import ctypes  # noqa: PLC0415
+        import msvcrt  # noqa: PLC0415
+
+        # Libraries ask Windows for standard input, not the C runtime.
+        kernel32 = ctypes.WinDLL("kernel32")
+        kernel32.SetStdHandle.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
+        kernel32.SetStdHandle(-10 & 0xFFFFFFFF, msvcrt.get_osfhandle(0))
+    return link
 
 
 def resolve_existing_path(path: str | Path) -> Path | None:
