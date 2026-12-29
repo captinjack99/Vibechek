@@ -3229,9 +3229,16 @@ def serve(stdin=None, stdout=None) -> None:
     # force-killed mid-WSL-install, these accumulate forever.
     _cleanup_stale_tempfiles()
 
-    stdin = stdin or _request_stream()
     out_stream = stdout or sys.stdout
+    if stdin:
+        _serve_requests(stdin, out_stream)
+        return
+    with _request_stream() as requests:
+        _serve_requests(requests, out_stream)
 
+
+def _serve_requests(stdin, out_stream) -> None:
+    """Say that the engine is ready, then answer requests until they end."""
     # Force UTF-8 on the JSON-RPC channel — do NOT rely on PYTHONUTF8 reaching us.
     # In the packaged desktop app the sidecar is launched WITHOUT a console; in
     # that console-less/frozen configuration Python can still pick the legacy

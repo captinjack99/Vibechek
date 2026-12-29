@@ -259,6 +259,18 @@ def test_serve_forces_utf8_on_stdio() -> None:
     assert s_out.reconfigured == {"encoding": "utf-8", "errors": "replace"}
 
 
+def test_serve_closes_the_input_it_opened(monkeypatch) -> None:
+    """And leaves one that it was handed to whoever opened it."""
+    opened = io.StringIO("")
+    monkeypatch.setattr(rpc, "_request_stream", lambda: opened)
+    rpc.serve(stdout=io.StringIO())
+    assert opened.closed
+
+    handed = io.StringIO("")
+    rpc.serve(stdin=handed, stdout=io.StringIO())
+    assert not handed.closed
+
+
 def test_missing_method_returns_invalid_request(rpc_server) -> None:
     stdin, stdout = rpc_server
     stdin.write_line({"jsonrpc": "2.0", "id": 12})
