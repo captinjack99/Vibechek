@@ -47,6 +47,7 @@ from vibechek.config import (
     engine_venv_subdir,
 )
 from vibechek.errors import UserFacingError
+from vibechek.utils import private_stdin
 
 log = logging.getLogger(__name__)
 
@@ -3156,6 +3157,9 @@ def _silence_native_logs() -> None:
     os.environ.setdefault("CUDNN_LOGLEVEL_DBG", "0")
     # CUDA driver runtime: suppress non-fatal log messages.
     os.environ.setdefault("CUDA_MODULE_LOADING", "LAZY")
+    # One math thread, before numpy loads here. The workers inherit it. The note in
+    # `vibechek.analyzer` says why.
+    os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 
 
 def _cleanup_stale_tempfiles() -> None:
@@ -3181,6 +3185,20 @@ def _cleanup_stale_tempfiles() -> None:
                     pass
     except Exception as e:  # noqa: BLE001
         log.debug("Tempfile sweep failed (non-fatal): %s", e)
+
+
+def _request_stream():
+    """The app's requests, on a handle nothing else in this process uses.
+
+    Whatever looks at standard input waits for the read this loop is always
+    blocked in. On Windows that is every analysis worker as it starts, which left
+    an analysis without a single finished track.
+    """
+    try:
+        return open(private_stdin(), encoding="utf-8", errors="replace")
+    except OSError as e:
+        log.warning("Reading requests from the shared standard input: %s", e)
+        return sys.stdin
 
 
 def serve(stdin=None, stdout=None) -> None:
@@ -3211,9 +3229,16 @@ def serve(stdin=None, stdout=None) -> None:
     # force-killed mid-WSL-install, these accumulate forever.
     _cleanup_stale_tempfiles()
 
-    stdin = stdin or sys.stdin
     out_stream = stdout or sys.stdout
+    if stdin:
+        _serve_requests(stdin, out_stream)
+        return
+    with _request_stream() as requests:
+        _serve_requests(requests, out_stream)
 
+
+def _serve_requests(stdin, out_stream) -> None:
+    """Say that the engine is ready, then answer requests until they end."""
     # Force UTF-8 on the JSON-RPC channel — do NOT rely on PYTHONUTF8 reaching us.
     # In the packaged desktop app the sidecar is launched WITHOUT a console; in
     # that console-less/frozen configuration Python can still pick the legacy

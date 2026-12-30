@@ -387,3 +387,29 @@ def test_load_onnx_models_missing_head_raises(tmp_path: Path) -> None:
     with fake_onnxruntime(["CPUExecutionProvider"], session_factory=_FakeSession):
         with pytest.raises(RuntimeError, match="convert_heads_to_onnx.py"):
             ob.load_onnx_models(tmp_path, "auto")
+
+
+@pytest.mark.parametrize("count", [1, 31, 32, 33, 100])
+def test_the_backbone_reads_a_track_in_batches_of_one_size(count: int) -> None:
+    """Every call has the same shape, and no filler reaches the result."""
+    shapes: list[tuple[int, ...]] = []
+
+    class Session:
+        def get_inputs(self):
+            return [types.SimpleNamespace(name="melspectrogram")]
+
+        def run(self, _outputs, feeds):
+            x = feeds["melspectrogram"]
+            shapes.append(x.shape)
+            first = x[:, 0, 0]
+            return [np.repeat(first[:, None], 400, 1), np.repeat(first[:, None] + 0.5, 1280, 1)]
+
+    net = ob._OnnxEffnet(Session())
+    patches = np.zeros((count, 128, 96), np.float32)
+    patches[:, 0, 0] = np.arange(1, count + 1)
+    activations, embeddings = net._run(patches)
+    assert set(shapes) == {(32, 128, 96)}
+    assert len(shapes) == -(-count // 32)
+    assert activations.shape == (count, 400)
+    np.testing.assert_array_equal(activations[:, 0], np.arange(1, count + 1))
+    np.testing.assert_array_equal(embeddings[:, 0], np.arange(1, count + 1) + 0.5)

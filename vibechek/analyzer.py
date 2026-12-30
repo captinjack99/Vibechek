@@ -107,6 +107,10 @@ log = logging.getLogger(__name__)
 # Quiet TensorFlow when essentia eventually imports it
 os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
 
+# numpy's math library reserves memory for every processor core as it loads. That
+# was half of what a worker took on Windows, and the analysis is no faster for it.
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+
 # Mood model class-index lookup: which output index represents the positive
 # (named) class. Determined by Essentia model documentation.
 _MOOD_INDEX = {"aggressive": 0, "happy": 0, "relaxed": 1, "sad": 1}
@@ -2382,6 +2386,11 @@ def analyze_directory(
                                 f"(loading models, may take 10-30 s)...")
             report_progress(on_progress, 0, total,
                             f"Spawning {workers} workers (loading models)...")
+            # Repair the model files here, once. Every worker checks them again as it
+            # loads, and with nothing left to repair they only read.
+            if (config.inference_engine in ("native", "onnx")
+                    and os.environ.get("VIBECHEK_FAKE_ANALYZE") != "1"):
+                download_models(config.models_dir, engine=config.inference_engine)
             spawn_ctx = multiprocessing.get_context("spawn")
             # maxtasksperchild=200: every 200 tracks the worker recycles, freeing
             # any TF memory leaks that essentia / TF native code might accumulate.

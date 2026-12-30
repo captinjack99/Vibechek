@@ -229,6 +229,30 @@ def test_stage_bundled_onnx_heads_cleans_partial_leftovers(tmp_path) -> None:
     assert not list(onnx_dir.glob("*.partial")), "stale .partial files not cleaned"
 
 
+def test_staging_leaves_files_that_are_already_right_alone(tmp_path, monkeypatch) -> None:
+    """Every worker stages the heads as it loads. Rewriting a good file let
+    another worker read it half written and throw it away as damaged."""
+    import shutil  # noqa: PLC0415
+
+    from vibechek import onnx_backend  # noqa: PLC0415
+
+    onnx_backend.stage_bundled_onnx_heads(tmp_path)
+    copied: list[str] = []
+    copy2 = shutil.copy2
+    monkeypatch.setattr(shutil, "copy2", lambda src, dst: (copied.append(Path(src).name), copy2(src, dst)))
+
+    onnx_backend.stage_bundled_onnx_heads(tmp_path)
+    assert copied == []
+
+    damaged = tmp_path / "onnx" / "danceability.onnx"
+    good = damaged.read_bytes()
+    damaged.write_bytes(good[: len(good) // 2])
+    onnx_backend.stage_bundled_onnx_heads(tmp_path)
+    assert copied == ["danceability.onnx"]
+    assert damaged.read_bytes() == good
+    assert not list(damaged.parent.glob("*.new"))
+
+
 def test_candidate_model_urls_flatten_github_release_bases(monkeypatch) -> None:
     """GitHub release assets are flat: `releases/download/<tag>/<subdir>/<f>`
     404s unconditionally, which made the advertised mirror failover fictional
